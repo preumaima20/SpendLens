@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+from urllib.parse import parse_qs, urlencode
 from contextlib import contextmanager
 from datetime import date, datetime
 
@@ -112,6 +113,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+class RestoreVercelPath:
+    """Vercel rewrites every URL to /api/index and the app only sees that path.
+    vercel.json passes the original path as ?__p=..., and we put it back here."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/api/index":
+            qs = parse_qs(scope.get("query_string", b"").decode(), keep_blank_values=True)
+            path = "/" + qs.pop("__p", [""])[0].lstrip("/")
+            scope = dict(scope)
+            scope["path"] = path
+            scope["raw_path"] = path.encode()
+            scope["query_string"] = urlencode(qs, doseq=True).encode()
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(RestoreVercelPath)
+
 api = APIRouter(prefix="/api", dependencies=[Depends(require_key)])
 
 
@@ -785,13 +806,3 @@ async def scan_receipt(file: UploadFile = File(...)):
 
 app.include_router(api)
 
-
-# TEMP DEBUG - remove after diagnosing routing on Vercel
-from fastapi import Request  # noqa: E402
-
-
-@app.api_route("/{full_path:path}", methods=["GET", "POST"], include_in_schema=False)
-async def _debug_catch_all(request: Request, full_path: str):
-    s = request.scope
-    return {"path": s.get("path"), "root_path": s.get("root_path"), "raw_path": str(s.get("raw_path")),
-            "full_path": full_path, "headers": {k: v for k, v in request.headers.items() if k.startswith("x-")}}
