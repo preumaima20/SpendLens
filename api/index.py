@@ -784,3 +784,14 @@ async def scan_receipt(file: UploadFile = File(...)):
 
 
 app.include_router(api)
+
+
+# TEMP DEBUG - remove after diagnosing routing on Vercel
+from fastapi import Request  # noqa: E402
+
+
+@app.api_route("/{full_path:path}", methods=["GET", "POST"], include_in_schema=False)
+async def _debug_catch_all(request: Request, full_path: str):
+    s = request.scope
+    return {"path": s.get("path"), "root_path": s.get("root_path"), "raw_path": str(s.get("raw_path")),
+            "full_path": full_path, "headers": {k: v for k, v in request.headers.items() if k.startswith("x-")}}
